@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BIGBOB & YOLDAŞ</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #e8eef2; }
+  canvas { display: block; }
+  #hud {
+    position: fixed; left: 16px; top: 14px; padding: 10px 14px;
+    font: 13px/1.5 monospace; color: #223; background: #ffffffb0;
+    border: 1px solid #0002; border-radius: 8px; pointer-events: none;
+    user-select: none;
+  }
+  #hud b { font-size: 15px; letter-spacing: 1px; }
+  #yukleniyor {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    font: 18px monospace; color: #445; background: #e8eef2; z-index: 5;
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three.module.js",
+  "three/addons/": "./vendor/addons/"
+} }
+</script>
+</head>
+<body>
+<div id="hud"><b>BIGBOB &amp; YOLDAŞ</b><br>↑ ileri &nbsp; ↓ geri &nbsp; ← → dön</div>
+<div id="yukleniyor">YÜKLENİYOR...</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+
+const YUKARI = new THREE.Vector3(0, 1, 0);
+const yukleniyor = document.getElementById('yukleniyor');
+
+// --- Sahne ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe8eef2);
+scene.fog = new THREE.Fog(0xe8eef2, 45, 110);
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 300);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x999999, 1.4));
+const gunes = new THREE.DirectionalLight(0xffffff, 2.4);
+gunes.position.set(6, 12, 8);
+scene.add(gunes);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// --- Model yükleme ---
+const loader = new FBXLoader();
+const yukle = (dosya) => loader.loadAsync('./assets/' + dosya);
+
+// Modeli istenen boyuta getirip ayaklarını y=0'a oturtur.
+function olcekle(model, boy) {
+  const kutu = new THREE.Box3().setFromObject(model);
+  const yukseklik = kutu.max.y - kutu.min.y;
+  model.scale.multiplyScalar(boy / yukseklik);
+  const k = new THREE.Box3().setFromObject(model);
+  model.position.set(
+    -(k.min.x + k.max.x) / 2,
+    -k.min.y,
+    -(k.min.z + k.max.z) / 2
+  );
+}
+
+// --- Yol ---
+const YOL_GENISLIGI = 9;
+let yolUzunlugu = 60;
+
+// --- Oyuncu ---
+const oyuncu = new THREE.Group();
+const yurume = new THREE.Group();
+oyuncu.add(yurume);
+scene.add(oyuncu);
+let yon = 0; // 0 = -Z yönü
+
+// --- Yoldaş ---
+const yoldas = new THREE.Group();
+scene.add(yoldas);
+const yoldasModel = new THREE.Group();
+yoldas.add(yoldasModel);
+
+// --- Kontroller ---
+const tuslar = new Set();
+const okTuslari = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+addEventListener('keydown', (e) => {
+  if (okTuslari.includes(e.key)) e.preventDefault();
+  tuslar.add(e.key);
+});
+addEventListener('keyup', (e) => tuslar.delete(e.key));
+addEventListener('blur', () => tuslar.clear());
+
+const HIZ = 5.5;
+const DONME = 2.2;
+const KAMERA_YUKSEK = 4.4;
+const KAMERA_MESAFE = 8;
+
+const kameraHedef = new THREE.Vector3();
+const bakis = new THREE.Vector3();
+
+// Başlangıç kamerası
+function kameraYerlestir(aninda) {
+  const ofset = new THREE.Vector3(0, KAMERA_YUKSEK, KAMERA_MESAFE).applyAxisAngle(YUKARI, yon);
+  kameraHedef.copy(oyuncu.position).add(ofset);
+  if (aninda) camera.position.copy(kameraHedef);
+  else camera.position.lerp(kameraHedef, 1 - Math.exp(-5 * sonDelta));
+  bakis.copy(oyuncu.position);
+  bakis.y += 1.7;
+  camera.lookAt(bakis);
+}
+
+let sonDelta = 0.016;
+
+async function basla() {
+  const [bigbob, yoldasFbx, yolFbx] = await Promise.all([
+    yukle('bigbob.fbx'), yukle('yoldas.fbx'), yukle('yol.fbx')
+  ]);
+
+  // Yol: uzun kenar Z eksenine gelsin, genişliği 9 birim olsun.
+  const yol = new THREE.Group();
+  yol.rotation.y = Math.PI / 2;
+  yol.add(yolFbx);
+  const y0 = new THREE.Box3().setFromObject(yol);
+  const olcek = YOL_GENISLIGI / (y0.max.x - y0.min.x);
+  yol.scale.setScalar(olcek);
+  const y1 = new THREE.Box3().setFromObject(yol);
+  yolUzunlugu = y1.max.z - y1.min.z;
+  yol.position.set(
+    -(y1.min.x + y1.max.x) / 2,
+    -y1.min.y,
+    -(y1.min.z + y1.max.z) / 2
+  );
+  scene.add(yol);
+
+  // BIGBOB: kolları yanlara baksın diye 90° döndür, 2.8 birim boy.
+  const bb = new THREE.Group();
+  bb.rotation.y = Math.PI / 2;
+  bb.add(bigbob);
+  olcekle(bb, 2.8);
+  yurume.add(bb);
+
+  // YOLDAŞ: 1.2 birim çapında uçan evcil hayvan.
+  yoldasModel.add(yoldasFbx);
+  olcekle(yoldasModel, 1.2);
+  yoldas.position.set(1.8, 2.6, 1.6);
+
+  // Oyuncu yola girişte başlasın.
+  oyuncu.position.set(0, 0, yolUzunlugu / 2 - 4);
+  kameraYerlestir(true);
+
+  yukleniyor.remove();
+  requestAnimationFrame(dongu);
+}
+
+const saat = new THREE.Clock();
+let yurumeFazi = 0;
+
+function dongu() {
+  const dt = Math.min(saat.getDelta(), 0.05);
+  sonDelta = dt;
+  const t = saat.elapsedTime;
+
+  // Dönüş
+  const donus = (tuslar.has('ArrowRight') ? 1 : 0) - (tuslar.has('ArrowLeft') ? 1 : 0);
+  yon -= donus * DONME * dt;
+  oyuncu.rotation.y = yon;
+
+  // İleri / geri
+  const gidis = (tuslar.has('ArrowUp') ? 1 : 0) - (tuslar.has('ArrowDown') ? 1 : 0);
+  const ileri = new THREE.Vector3(0, 0, -1).applyAxisAngle(YUKARI, yon);
+  oyuncu.position.addScaledVector(ileri, gidis * HIZ * dt);
+
+  // Yolda kal
+  const yariGenislik = YOL_GENISLIGI / 2 - 0.9;
+  const yariUzunluk = yolUzunlugu / 2 - 2;
+  oyuncu.position.x = THREE.MathUtils.clamp(oyuncu.position.x, -yariGenislik, yariGenislik);
+  oyuncu.position.z = THREE.MathUtils.clamp(oyuncu.position.z, -yariUzunluk, yariUzunluk);
+
+  // Yürüme simülasyonu (BIGBOB'un bacakları yok, o yüzden zıplama + salınım)
+  if (gidis !== 0) yurumeFazi += dt * 9;
+  const hedefZipla = gidis !== 0 ? Math.abs(Math.sin(yurumeFazi)) * 0.12 : 0;
+  const hedefSal = gidis !== 0 ? Math.sin(yurumeFazi) * 0.06 : 0;
+  yurume.position.y += (hedefZipla - yurume.position.y) * Math.min(1, dt * 14);
+  yurume.rotation.z += (hedefSal - yurume.rotation.z) * Math.min(1, dt * 14);
+
+  // YOLDAŞ uçarak oyuncuyu takip etsin.
+  const takip = new THREE.Vector3(1.8, 2.6, 1.6).applyAxisAngle(YUKARI, yon).add(oyuncu.position);
+  yoldas.position.lerp(takip, 1 - Math.exp(-5 * dt));
+  yoldasModel.position.y = Math.sin(t * 3) * 0.16;
+  yoldasModel.rotation.z = Math.sin(t * 2.4) * 0.12;
+  yoldasModel.rotation.x = Math.sin(t * 1.7) * 0.08;
+
+  kameraYerlestir(false);
+  renderer.render(scene, camera);
+  requestAnimationFrame(dongu);
+}
+
+basla().catch((hata) => {
+  console.error(hata);
+  yukleniyor.textContent = 'MODEL YÜKLENEMEDİ: ' + hata.message;
+});
+
+// Test için
+window.__oyun = { oyuncu, yoldas, get yon() { return yon; }, get yolUzunlugu() { return yolUzunlugu; } };
+</script>
+</body>
+</html>
