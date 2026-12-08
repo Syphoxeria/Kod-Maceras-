@@ -1,0 +1,18 @@
+# İşletim sistemi ve geçici dosyalar
+Thumbs.db
+desktop.ini
+.DS_Store
+*.tmp
+*.log
+
+# Editör / IDE
+.vscode/
+.idea/
+*.swp
+
+# Paketler
+node_modules/
+
+# Yedek ve dışa aktarılmış dosyalar
+*.backup.html
+*.bak
